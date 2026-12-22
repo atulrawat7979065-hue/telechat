@@ -1,0 +1,188 @@
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const state={token:null,user:null,chats:[],active:null,history:[],older:[],hasOlder:false,poll:null,login:null,file:null,pending:null,syncing:false,sending:false};
+let chain=Promise.resolve(),toastTimer;
+const show=(id,on)=>$(id).classList.toggle('hidden',!on);
+const status=(id,value,error=false)=>{$(id).textContent=value;$(id).classList.toggle('error',error);};
+function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function randomHex(){return Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');}
+async function digest(x){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x))),n=>n.toString(16).padStart(2,'0')).join('');}
+function uid(){return crypto.randomUUID();}
+function rpc(action,data={}){
+  // Serialize HTML Service calls; this avoids overlapping polling and write operations.
+  const task=()=>{
+    if(!window.google?.script?.run)return Promise.reject(new Error('Deploy this app with Google Apps Script HTML Service first.'));
+    return new Promise((resolve,reject)=>{
+      google.script.run.withSuccessHandler(r=>{if(r?.ok)resolve(r.data);else{const e=new Error(r?.error?.message||'Request failed.');e.code=r?.error?.code;reject(e);}}).withFailureHandler(()=>reject(new Error('Connection failed. Try again.'))).rpc({version:'1',action,requestId:uid(),sessionToken:state.token,data});
+    });
+  };
+  const current=chain.then(task);chain=current.catch(()=>{});return current;
+}
+function toast(message){clearTimeout(toastTimer);$('toast').textContent=message;show('toast',true);toastTimer=setTimeout(()=>show('toast',false),5000);}
+function err(e){if(e.code==='UNAUTHENTICATED'){reset();status('loginStatus',e.message,true);}else toast(e.message);}
+function initials(s){return (s||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();}
+function time(iso){const d=new Date(iso);return Number.isNaN(+d)?'':d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});}
+function shortDate(iso){const d=new Date(iso);return d.toDateString()===new Date().toDateString()?time(iso):d.toLocaleDateString([], {month:'short',day:'numeric'});}
+function resetLogin(){state.login=null;show('begin',true);show('authLink',false);show('restart',false);$('authLink').removeAttribute('href');$('begin').disabled=false;}
+function reset(){
+  clearTimeout(state.poll);state.token=null;state.user=null;state.chats=[];state.active=null;state.history=[];state.older=[];state.file=null;state.pending=null;state.sending=false;show('discardSend',false);setComposerLocked(false);
+  if($('dialog').open)$('dialog').close();
+  show('workspace',false);show('access',true);show('signin',true);show('onboarding',false);resetLogin();status('loginStatus','');$('message').value='';$('filter').value='';renderFile();
+}
+$('begin').onclick=async()=>{
+  $('begin').disabled=true;status('loginStatus','Preparing secure sign-in…');
+  try{
+    const a={state:randomHex(),binding:randomHex(),nonce:randomHex(),sessionToken:randomHex()};state.login=a;
+    const result=await rpc('auth.begin',{state:a.state,bindingDigest:await digest(a.binding),nonce:a.nonce});
+    if(state.login!==a)return;
+    $('authLink').href=result.url;show('begin',false);show('authLink',true);show('restart',true);status('loginStatus','Open Google sign-in in a new tab, then return here.');
+  }catch(e){resetLogin();status('loginStatus',e.message,true);}
+};
+$('authLink').onclick=()=>{
+  const a=state.login;if(!a||a.started)return;a.started=Date.now();status('loginStatus','Waiting for Google verification…');
+  const wait=async()=>{
+    if(state.login!==a)return;
+    if(Date.now()-a.started>600000){resetLogin();status('loginStatus','Sign-in expired. Start again.',true);return;}
+    try{
+      const result=await rpc('auth.complete',{state:a.state,binding:a.binding,sessionToken:a.sessionToken});
+      if(state.login!==a)return;
+      if(result.pending){setTimeout(wait,3000);return;}
+      state.token=a.sessionToken;state.user=result.user;resetLogin();status('loginStatus','');enter();
+    }catch(e){if(state.login===a){resetLogin();status('loginStatus',e.message,true);}}
+  };setTimeout(wait,3000);
+};
+$('restart').onclick=()=>{resetLogin();status('loginStatus','');};
+function enter(){
+  if(!state.user.username){
+    show('signin',false);show('onboarding',true);$('name').value=state.user.displayName;status('profileStatus','');return;
+  }
+  show('access',false);show('workspace',true);$('workspace').classList.remove('chat-open');
+  $('profile').textContent=initials(state.user.displayName);
+  show('empty',true);show('conversation',false);renderChats();sync();
+}
+$('onboarding').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;status('profileStatus','Saving…');
+  try{state.user=await rpc('user.update',{displayName:$('name').value,username:$('username').value});enter();}
+  catch(e){status('profileStatus',e.message,true);}finally{btn.disabled=false;}
+};
+async function logout(){try{await rpc('auth.logout');reset();}catch(e){toast('Could not revoke the session. Try signing out again.');}}
+$('logout').onclick=logout;$('onboardLogout').onclick=logout;
+function renderChats(){
+  const target=$('chats'),q=$('filter').value.trim().toLowerCase();target.replaceChildren();
+  $('chatCount').textContent=String(state.chats.length);
+  const list=state.chats.filter(c=>[c.title,c.username].join(' ').toLowerCase().includes(q));
+  if(!list.length){target.append(node('p','list-empty',q?'No matching conversations.':'No conversations yet. Find someone or create a private saved chat.'));return;}
+  for(const c of list){
+    const b=node('button','chat-row'+(c.id===state.active?' selected':''));b.type='button';
+    const av=node('div','avatar'+(c.type==='saved'?' saved':''),c.type==='saved'?'◇':initials(c.title));
+    const info=node('div','chat-row-info'),top=node('div','chat-row-top');
+    top.append(node('strong','',c.title),node('span','chat-time',shortDate(c.lastAt)));info.append(top,node('div','chat-preview',c.lastText));b.append(av,info);b.onclick=()=>openChat(c.id);target.append(b);
+  }
+}
+$('filter').oninput=renderChats;
+function currentChat(){return state.chats.find(c=>c.id===state.active);}
+function setHeader(){
+  const c=currentChat();if(!c)return;
+  $('chatName').textContent=c.title;$('chatAvatar').textContent=c.type==='saved'?'◇':initials(c.title);$('chatAvatar').classList.toggle('saved',c.type==='saved');
+  $('chatSub').textContent=c.type==='saved'?'Private notes and files':'@'+(c.username||'unknown')+' · Direct chat';
+}
+function renderMessages(scroll=false){
+  const box=$('messages'),nearBottom=box.scrollHeight-box.clientHeight-box.scrollTop<100,oldTop=box.scrollTop;box.replaceChildren();
+  if(state.hasOlder){const button=node('button','load-older','Load earlier messages');button.onclick=loadOlder;box.append(button);}
+  const combined=[...state.older,...state.history],seen=new Set(),rows=combined.filter(m=>!seen.has(m.id)&&seen.add(m.id)).sort((a,b)=>a.seq-b.seq);
+  let date='';
+  if(!rows.length)box.append(node('div','list-empty','No messages yet. Say hello or save a note.'));
+  for(const m of rows){
+    const day=new Date(m.createdAt).toLocaleDateString([], {weekday:'short',month:'short',day:'numeric',year:'numeric'});
+    if(day!==date){box.append(node('div','day',day));date=day;}
+    const b=node('div','message'+(m.senderId===state.user.id?' mine':''));
+    if(m.attachment){const btn=node('button','download');btn.append(node('span','','⇩'),node('strong','',m.attachment.name+' · '+Math.max(1,Math.round(m.attachment.bytes/1024))+' KB'));btn.onclick=()=>download(m.attachment.id,btn);b.append(btn);}
+    if(m.text)b.append(node('div','',m.text));
+    b.append(node('div','message-meta',time(m.createdAt)+(m.senderId===state.user.id?' · Sent':'')));box.append(b);
+  }
+  if(scroll||nearBottom)box.scrollTop=box.scrollHeight;else box.scrollTop=oldTop;
+}
+async function loadOlder(){
+  const chatId=state.active,before=(state.older[0]||state.history[0])?.seq;if(!before)return;
+  try{const p=await rpc('message.list',{chatId,before});if(state.active!==chatId)return;const box=$('messages'),old=box.scrollHeight;state.older=[...p.messages,...state.older];state.hasOlder=p.hasOlder;renderMessages();box.scrollTop=box.scrollHeight-old;}catch(e){err(e);}
+}
+async function openChat(id){
+  if(state.sending||state.pending){toast('Finish or retry your pending send before switching chats.');return;}
+  state.active=id;state.history=[];state.older=[];state.hasOlder=false;state.file=null;$('message').value='';renderFile();
+  $('workspace').classList.add('chat-open');show('empty',false);show('conversation',true);setHeader();renderChats();$('messages').replaceChildren(node('p','list-empty','Loading messages…'));
+  try{const p=await rpc('message.list',{chatId:id});if(state.active!==id)return;state.history=p.messages;state.hasOlder=p.hasOlder;renderMessages(true);}
+  catch(e){if(state.active===id)$('messages').replaceChildren(node('p','list-empty',e.message+' Refresh to retry.'));err(e);}
+}
+$('back').onclick=()=>{$('workspace').classList.remove('chat-open');};
+$('navChats').onclick=()=>{$('workspace').classList.remove('chat-open');$('filter').focus();};
+async function sync(){
+  if(!state.token||state.syncing)return;
+  clearTimeout(state.poll);state.syncing=true;const token=state.token,id=state.active;
+  try{
+    const p=await rpc('sync.pull',id?{chatId:id}:{});
+    if(state.token!==token)return;
+    state.chats=p.chats;renderChats();
+    if(id&&state.active===id&&p.history){state.history=p.history.messages;if(!state.older.length)state.hasOlder=p.history.hasOlder;renderMessages();setHeader();}
+    status('syncState','Synced '+time(p.serverTime));document.querySelector('.indicator').classList.add('online');
+  }catch(e){
+    if(state.token===token){if(e.code==='UNAUTHENTICATED'||e.code==='FORBIDDEN'){reset();status('loginStatus',e.message,true);}
+      else{status('syncState','Sync paused · retrying',true);document.querySelector('.indicator').classList.remove('online');}}
+  }finally{state.syncing=false;if(state.token)state.poll=setTimeout(sync,document.hidden?60000:(state.active?12000:30000)+Math.random()*3000);}
+}
+$('refresh').onclick=sync;window.addEventListener('focus',()=>{if(state.token)sync();});window.addEventListener('online',()=>{if(state.token)sync();});
+function dialog(title){$('dialogTitle').textContent=title;$('dialogContent').replaceChildren();if(!$('dialog').open)$('dialog').showModal();return $('dialogContent');}
+$('closeDialog').onclick=()=>$('dialog').close();
+function find(){
+  const content=dialog('Find someone');content.append(node('p','','Enter the exact username of an approved TeleChat user.'));
+  const f=node('form'),label=node('label','','Username'),input=node('input');input.required=true;input.maxLength=32;input.placeholder='username';label.append(input);
+  const button=node('button','primary full','Find user');button.type='submit';const result=node('div');f.append(label,button);content.append(f,result);input.focus();
+  f.onsubmit=async e=>{e.preventDefault();button.disabled=true;result.replaceChildren(node('p','','Searching…'));
+    try{const u=await rpc('user.find',{username:input.value});result.replaceChildren();
+      if(!u){result.append(node('p','','No user found. Check the exact username.'));return;}
+      const row=node('div','result'),profile=node('div');profile.append(node('strong','',u.displayName),node('small','','@'+u.username));row.append(node('div','avatar',initials(u.displayName)),profile);
+      const start=node('button','primary full','Start conversation');start.onclick=async()=>{start.disabled=true;try{await create('chat.createDirect',{userId:u.id});$('dialog').close();}catch(e){toast(e.message);}finally{start.disabled=false;}};
+      result.append(row,start);
+    }catch(e){result.replaceChildren(node('p','error',e.message));}finally{button.disabled=false;}
+  };
+}
+async function create(action,data){if(state.pending||state.sending)throw new Error('Finish the pending send first.');const result=await rpc(action,data);state.chats=await rpc('chat.list');renderChats();await openChat(result.id);}
+$('navFind').onclick=find;$('newChat').onclick=find;$('emptyFind').onclick=find;
+$('navSaved').onclick=async()=>{try{await create('chat.createSaved',{});}catch(e){err(e);}};
+$('chatInfo').onclick=()=>{const c=currentChat();if(!c)return;const p=dialog('Conversation details');p.append(node('p','',c.title),node('p','',c.type==='saved'?'Only your account can open this saved chat.':'Only the two chat members can access this conversation.'),node('p','','Messages are server-readable. Attachments are served through a membership-checked request, not through public Drive links.'));};
+$('profile').onclick=()=>{
+  const content=dialog('Your profile'),f=node('form'),fields=[['Display name',state.user.displayName,'64'],['Username',state.user.username,'32']];
+  const inputs=fields.map(([label,val,max])=>{const l=node('label','',label),i=node('input');i.value=val;i.required=true;i.maxLength=Number(max);l.append(i);f.append(l);return i;});
+  const b=node('button','primary full','Save profile');b.type='submit';f.append(b);content.append(f);
+  f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{state.user=await rpc('user.update',{displayName:inputs[0].value,username:inputs[1].value});$('profile').textContent=initials(state.user.displayName);$('dialog').close();toast('Profile saved.');sync();}catch(e){toast(e.message);}finally{b.disabled=false;}};
+};
+$('theme').onclick=()=>{document.documentElement.classList.toggle('dark');$('theme').setAttribute('aria-pressed',String(document.documentElement.classList.contains('dark')));};
+function renderFile(){const f=state.file;show('fileChip',!!f);$('fileLabel').textContent=f?f.name:'';}
+$('attach').onclick=()=>{if(state.pending||state.sending)return;$('filePicker').click();};
+$('filePicker').onchange=()=>{const f=$('filePicker').files[0];$('filePicker').value='';if(!f)return;if(f.size>5*1024*1024||!f.size){toast('Choose a file between 1 byte and 5 MiB.');return;}if(!['image/png','image/jpeg','application/pdf','text/plain'].includes(f.type)){toast('Choose a PNG, JPEG, PDF or TXT file.');return;}state.file=f;renderFile();};
+$('removeFile').onclick=()=>{if(!state.sending&&!state.pending){state.file=null;renderFile();}};
+function fileBase64(f){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('Could not read the selected file.'));reader.readAsDataURL(f);});}
+function setComposerLocked(on){$('message').disabled=on;$('attach').disabled=on;$('removeFile').disabled=on;}
+$('composer').onsubmit=async e=>{
+  e.preventDefault();if(!state.active||state.sending)return;const body=$('message').value;if(!state.pending&&!body.trim()&&!state.file)return;
+  if(!state.pending)state.pending={chatId:state.active,text:body,clientMessageId:uid(),file:state.file,attachmentId:''};
+  const pending=state.pending;state.sending=true;show('discardSend',false);setComposerLocked(true);$('send').disabled=true;status('sendStatus','Sending…');
+  try{
+    if(pending.file&&!pending.attachmentId){
+      status('sendStatus','Uploading private file…');
+      const a=await rpc('media.upload',{chatId:pending.chatId,name:pending.file.name,mime:pending.file.type,base64:await fileBase64(pending.file)});pending.attachmentId=a.id;
+    }
+    const m=await rpc('message.send',{chatId:pending.chatId,text:pending.text,clientMessageId:pending.clientMessageId,attachmentId:pending.attachmentId});
+    if(state.active===pending.chatId&&!state.history.some(x=>x.id===m.id)){state.history.push(m);renderMessages(true);}
+    state.pending=null;state.file=null;$('message').value='';renderFile();status('sendStatus','');setComposerLocked(false);sync();
+  }catch(e){
+    status('sendStatus',e.message+' Tap send to retry with the same message ID.',true);show('discardSend',true);
+    if(e.code==='UNAUTHENTICATED'){reset();status('loginStatus',e.message,true);}
+  }finally{state.sending=false;$('send').disabled=false;if(!state.pending)setComposerLocked(false);}
+};
+$('discardSend').onclick=()=>{if(state.sending||!state.pending)return;const p=dialog('Discard pending draft?');p.append(node('p','','If a previous request reached the server, the message may already have been sent. Discarding clears only your local pending draft.'));const b=node('button','primary full','Discard draft');b.onclick=()=>{state.pending=null;state.file=null;$('message').value='';renderFile();setComposerLocked(false);show('discardSend',false);status('sendStatus','');$('dialog').close();sync();};p.append(b);};
+$('message').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit();}};
+async function download(id,btn){btn.disabled=true;try{
+  const f=await rpc('media.download',{attachmentId:id});
+  const bytes=Uint8Array.from(atob(f.base64),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'})),a=document.createElement('a');a.href=url;a.download=f.name;a.rel='noopener';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}catch(e){err(e);}finally{btn.disabled=false;}}
+</script>

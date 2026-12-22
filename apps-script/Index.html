@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <?!= include_('Styles'); ?>
+</head>
+<body>
+  <main id="access" class="access">
+    <section class="brand-pane">
+      <div class="brand"><span class="logo">t<span>.</span></span><span>telechat</span></div>
+      <div class="brand-copy"><div class="eyebrow">YOUR SPACE TO CONNECT</div><h1>Good conversations.<br>Closer connections.</h1><p>Message people you know and share the things that matter, all in one place.</p>
+        <div class="brand-art" aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="art-bubble a1"><i></i><i></i><i></i></div><div class="art-bubble a2"><i></i><i></i></div><div class="art-bubble a3"><span>✦</span></div></div>
+      </div>
+      <div class="access-foot">TeleChat · Restricted feasibility pilot</div>
+    </section>
+    <section class="sign-panel"><div class="sign-card" id="signin">
+      <div class="mobile-brand brand"><span class="logo">t<span>.</span></span>telechat</div>
+      <span class="kicker">WELCOME</span><h2>Let's get chatting.</h2><p>Sign in with your approved Google account to get started.</p>
+      <button class="primary full" id="begin"><span class="google-mark">G</span> Prepare Google sign-in</button>
+      <a class="primary full hidden" id="authLink" target="_blank" rel="noopener noreferrer">Open Google sign-in <span>↗</span></a>
+      <button class="ghost hidden" id="restart">Start over</button>
+      <div id="loginStatus" class="status-area" role="status"></div>
+      <aside class="privacy"><span>◈</span><div><strong>About this pilot</strong><p>Only approved accounts can join. Messages and files are stored in private Google resources and are readable by the service operator. Not end-to-end encrypted.</p></div></aside>
+    </div>
+    <form class="sign-card hidden" id="onboarding">
+      <span class="kicker">YOUR PROFILE</span><h2>Make it yours.</h2><p>Pick the name and exact username people can use to find you.</p>
+      <label>Display name<input id="name" required maxlength="64" autocomplete="name"></label>
+      <label>Username<input id="username" required pattern="[A-Za-z0-9_]{3,32}" maxlength="32" autocomplete="username" placeholder="your_username"></label>
+      <small>3–32 letters, numbers or underscores.</small>
+      <button class="primary full" type="submit">Continue to messages</button><button type="button" class="ghost" id="onboardLogout">Sign out</button>
+      <div id="profileStatus" class="status-area" role="status"></div>
+    </form></section>
+  </main>
+  <main class="app hidden" id="workspace">
+    <nav class="rail" aria-label="Main navigation"><div class="logo">t<span>.</span></div><div class="rail-main">
+      <button class="rail-btn active" id="navChats" title="Messages" aria-label="Messages"><span class="nav-icon">▱</span><span>Chats</span></button>
+      <button class="rail-btn" id="navFind" title="Find people" aria-label="Find people"><span class="nav-icon">⌕</span><span>Find</span></button>
+      <button class="rail-btn" id="navSaved" title="Saved messages" aria-label="Saved messages"><span class="nav-icon">◇</span><span>Saved</span></button>
+    </div><div class="rail-bottom"><button class="rail-btn" id="theme" aria-label="Toggle theme" title="Toggle theme"><span class="nav-icon">◐</span><span>Theme</span></button><button id="profile" class="self-avatar" aria-label="Profile settings" title="Profile settings"></button><button class="rail-btn" id="logout" aria-label="Sign out" title="Sign out"><span class="nav-icon">↪</span><span>Exit</span></button></div></nav>
+    <section class="inbox" aria-label="Inbox">
+      <header class="inbox-header"><div><div class="kicker">TELECHAT</div><h1>Messages</h1></div><button id="newChat" class="round primary" aria-label="New chat" title="New chat">+</button></header>
+      <div class="search"><span aria-hidden="true">⌕</span><input id="filter" type="search" placeholder="Search conversations" aria-label="Search conversations"></div>
+      <div class="inbox-section"><span>CONVERSATIONS</span><span id="chatCount"></span></div><div id="chats" class="chat-list"></div>
+      <footer class="inbox-footer"><span class="indicator"></span><span id="syncState">Connecting</span><button class="plain" id="refresh" aria-label="Refresh chats" title="Refresh chats">↻</button></footer>
+    </section>
+    <section class="chat-pane" id="chatPane" aria-label="Conversation">
+      <div class="chat-empty" id="empty"><div class="empty-art"><span>▱</span><span>▱</span></div><h2>Your conversations start here</h2><p>Choose a chat or find someone by their username.</p><button class="primary" id="emptyFind">Find someone</button></div>
+      <div id="conversation" class="conversation hidden">
+        <header class="chat-header"><button class="back plain" id="back" aria-label="Back to messages">‹</button><div class="avatar" id="chatAvatar"></div><div class="chat-title"><h2 id="chatName"></h2><p id="chatSub"></p></div><button class="plain details-btn" id="chatInfo" aria-label="Conversation info" title="Conversation info">ⓘ</button></header>
+        <div class="messages" id="messages" role="log" aria-label="Messages"></div>
+        <div id="sendStatus" class="send-status" role="status"></div><button type="button" id="discardSend" class="discard hidden">Discard pending draft</button>
+        <form class="composer" id="composer"><div id="fileChip" class="file-chip hidden"><span id="fileLabel"></span><button type="button" class="plain" id="removeFile" aria-label="Remove attachment">×</button></div>
+          <div class="composer-inner"><button class="attach plain" type="button" id="attach" aria-label="Attach file" title="Attach file">＋</button><input type="file" id="filePicker" accept=".png,.jpg,.jpeg,.pdf,.txt" hidden><textarea id="message" rows="1" maxlength="4000" placeholder="Write a message..." aria-label="Message"></textarea><button type="submit" class="send primary" id="send" aria-label="Send message" title="Send message">➤</button></div>
+          <div class="composer-note">Up to 5 MiB per file · Messages sync while app is open</div></form>
+      </div>
+    </section>
+  </main>
+  <dialog id="dialog"><div class="dialog-header"><h2 id="dialogTitle"></h2><button type="button" id="closeDialog" class="plain" aria-label="Close">×</button></div><div id="dialogContent"></div></dialog>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <?!= include_('Client'); ?>
+</body>
+</html>
