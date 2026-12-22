@@ -1,0 +1,18 @@
+✔ missing and expired sessions fail closed; actor is not taken from payload (10.723968ms)
+✔ profile validation and case-insensitive unique usernames (6.463037ms)
+✔ direct pair is canonical; nonmember cannot open chat; saved chat is private (9.445505ms)
+✔ retry idempotency, changed payload rejection, ordering and actor anti-spoof (11.483596ms)
+✔ private media access is membership and attachment-state checked (9.507739ms)
+✔ MIME/extension mismatch and invalid magic signature are refused (3.314369ms)
+✔ login state is browser-bound and consumed exactly once (9.099702ms)
+✔ OIDC callback checks nonce, verified allowlisted email, audience and replay (7.914522ms)
+✔ 5 MiB exact size boundary and oversize rejection in validation (155.261621ms)
+✔ logout revokes session; disabled pilot refuses authentication (5.314563ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 484.279327
